@@ -1,0 +1,17 @@
+# HTTPS in front of the backend. Caddy gets and renews the Let's Encrypt certificate itself;
+# API_DOMAIN comes from .env (docker-compose.prod.yml passes it in).
+{$API_DOMAIN} {
+	encode gzip
+
+	# Express, Socket.IO (WebSocket upgrade works through reverse_proxy) and /media files.
+	reverse_proxy backend:5000 {
+		# Streamed answers (Ask AI, quiz progress) must reach the browser as they are written.
+		flush_interval -1
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+}

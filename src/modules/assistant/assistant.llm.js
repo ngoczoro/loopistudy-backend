@@ -20,6 +20,10 @@ import {
 import { buildExtractiveAnswer } from "./assistant.retrieve.js";
 import { getOpenAIConfig } from "../ai/ai.constants.js";
 import { aiServiceClient } from "../../shared/ai/aiServiceClient.js";
+import { canUseOpenAI } from "../../shared/ai/aiAccess.js";
+
+// Recorded in the answer's errors (not shown to the user) when OpenAI was skipped on purpose.
+const OPENAI_NOT_ALLOWED = "openai: not included in this account's plan";
 
 /*
  * With AI_SERVICE_URL set, the model calls below go through the AI service
@@ -457,6 +461,11 @@ export const generateRagAnswer = async ({ question, hits }) => {
     errors.push("ollama: OLLAMA_URL empty");
   }
 
+  if (!(await canUseOpenAI())) {
+    errors.push(OPENAI_NOT_ALLOWED);
+    return fallbackAfterAllTiers(errors, hits);
+  }
+
   try {
     const { text: raw, model } = await generateWithOpenAI({ question, hits });
     const { content, failure } = acceptGeneratedAnswer(raw, hits);
@@ -513,7 +522,12 @@ export const streamRagAnswer = async ({
   } else {
     errors.push("ollama: OLLAMA_URL empty");
   }
-  tiers.push({ provider: "openai", model: getOpenAIConfig().model, run: streamWithOpenAI });
+  // Paid tier: only for users with OpenAI access; the others go Ollama → passages.
+  if (await canUseOpenAI()) {
+    tiers.push({ provider: "openai", model: getOpenAIConfig().model, run: streamWithOpenAI });
+  } else {
+    errors.push(OPENAI_NOT_ALLOWED);
+  }
 
   for (const tier of tiers) {
     try {

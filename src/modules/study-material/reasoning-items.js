@@ -288,7 +288,7 @@ const askModels = async (type, passage) => {
     });
     return { json, provider: "ollama", model };
   } catch (error) {
-    if (!openaiJsonAvailable()) throw error;
+    if (!(await openaiJsonAvailable())) throw error;
     console.warn("Reasoning question: Ollama failed, trying OpenAI:", error.message);
     const { json, model } = await completeOpenAIJson({
       system: SYSTEM,

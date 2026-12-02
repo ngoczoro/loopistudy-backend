@@ -231,6 +231,10 @@ docker compose down -v                 # dừng và XÓA dữ liệu (DB, file u
 - **Postgres trong Docker mở ở cổng `5433` trên máy**, để không trùng với Postgres cài sẵn ở cổng `5432`. Đây là một DB riêng, trống; dữ liệu trong DB `loopi_study` trên máy không có ở đây.
 - **AI service không mở cổng ra ngoài.** Chỉ backend gọi được nó, qua mạng nội bộ của Docker.
 
+### Deploy lên internet
+
+Hướng dẫn deploy (Azure for Students cho backend, Vercel miễn phí cho frontend, tự deploy khi merge vào `main`) nằm trong [deploy/README.md](deploy/README.md).
+
 ### Chạy không dùng Docker
 
 ```bash

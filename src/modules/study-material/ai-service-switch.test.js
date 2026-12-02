@@ -70,17 +70,17 @@ describe("quiz and flashcard model calls through the AI service", () => {
   });
 
   test("OpenAI goes through the service, which holds the key", async () => {
-    expect(openaiJsonAvailable()).toBe(true); // no OPENAI_API_KEY in this backend
+    expect(await openaiJsonAvailable()).toBe(true); // no OPENAI_API_KEY in this backend
     const requests = serviceAnswering(() => ({ body: { model: "gpt-4.1-mini", json: { questions: ["Q?"] } } }));
     const result = await completeOpenAIJson({ system: "s", user: "u", maxTokens: 500 });
     expect(result).toEqual({ model: "gpt-4.1-mini", json: { questions: ["Q?"] } });
     expect(requests[0].body).toMatchObject({ provider: "openai", maxTokens: 500, temperature: 0.4 });
   });
 
-  test("without the service, OpenAI needs a key in this backend", () => {
+  test("without the service, OpenAI needs a key in this backend", async () => {
     delete process.env.AI_SERVICE_URL;
-    expect(openaiJsonAvailable()).toBe(false);
+    expect(await openaiJsonAvailable()).toBe(false);
     process.env.OPENAI_API_KEY = "sk-test";
-    expect(openaiJsonAvailable()).toBe(true);
+    expect(await openaiJsonAvailable()).toBe(true);
   });
 });
