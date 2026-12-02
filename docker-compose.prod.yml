@@ -1,0 +1,54 @@
+# Production overrides for the cloud VM (see deploy/README.md):
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# (deploy/deploy.sh runs exactly that.) Compared with docker-compose.yml:
+#   - Caddy in front, serving HTTPS on 80/443 with a free Let's Encrypt certificate
+#   - nothing else is published on the host: no 5000, no Postgres port
+#   - Ollama is OFF by default: a small VM (Azure B1ms, 2 GB RAM) cannot run it, so the AI
+#     service uses OpenAI when OPENAI_API_KEY is set, and the built-in fallbacks otherwise.
+#     On a VM with 8 GB+ RAM, turn it on in .env:
+#       COMPOSE_PROFILES=ollama
+#       OLLAMA_URL_DOCKER=http://ollama:11434
+services:
+  caddy:
+    image: caddy:2.8.4
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?Set API_DOMAIN in .env (e.g. loopi-api.duckdns.org)}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  postgres:
+    ports: !reset []
+
+  backend:
+    ports: !reset []
+    environment:
+      NODE_ENV: production
+      # One proxy (Caddy) in front: rate limits see each visitor's IP, links use https.
+      TRUST_PROXY: "1"
+      PUBLIC_BASE_URL: https://${API_DOMAIN}
+      # Only used if AI_SERVICE_URL is ever emptied (the backend then calls Ollama itself).
+      OLLAMA_URL: ${OLLAMA_URL_DOCKER-}
+
+  ai-service:
+    environment:
+      # Empty = Ollama off. See the note at the top to turn it on.
+      OLLAMA_URL: ${OLLAMA_URL_DOCKER-}
+
+  ollama:
+    environment:
+      OLLAMA_KEEP_ALIVE: 30m
+
+volumes:
+  caddy-data:
+  caddy-config:

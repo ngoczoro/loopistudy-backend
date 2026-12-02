@@ -1,5 +1,6 @@
 import { jest } from "@jest/globals";
 import { generateRagAnswer, streamRagAnswer } from "./assistant.llm.js";
+import { runWithAiUser } from "../../shared/ai/aiAccess.js";
 
 // With AI_SERVICE_URL set, Ask AI's model calls go through the AI service; the order
 // (Ollama → OpenAI → extractive), resets and refusal checks still run here.
@@ -167,5 +168,49 @@ describe("Ask AI through the AI service", () => {
     const result = await generateRagAnswer({ question: QUESTION, hits: HITS });
     expect(result).toMatchObject({ provider: "ollama", model: "qwen2.5:3b" });
     expect(requests[0].url).toBe("http://ai-test:5100/v1/llm/chat");
+  });
+
+  describe("paid AI access (OPENAI_ACCESS=restricted)", () => {
+    const savedAccess = {};
+    beforeEach(() => {
+      savedAccess.mode = process.env.OPENAI_ACCESS;
+      savedAccess.list = process.env.OPENAI_ALLOWED_EMAILS;
+      process.env.OPENAI_ACCESS = "restricted";
+      process.env.OPENAI_ALLOWED_EMAILS = "paid@x.com";
+    });
+    afterEach(() => {
+      if (savedAccess.mode === undefined) delete process.env.OPENAI_ACCESS;
+      else process.env.OPENAI_ACCESS = savedAccess.mode;
+      if (savedAccess.list === undefined) delete process.env.OPENAI_ALLOWED_EMAILS;
+      else process.env.OPENAI_ALLOWED_EMAILS = savedAccess.list;
+    });
+    const busyOllama = { status: 503, error: { code: "QUEUE_FULL", message: "Ollama is busy" } };
+    const openaiAnswer = {
+      stream: [["start", { model: "gpt-4.1-mini" }], ["token", { text: "Cloud computing là lưu trữ trực tuyến [1]." }], ["done", {}]],
+    };
+
+    test("a user without access never reaches OpenAI: Ollama, then passages", async () => {
+      const requests = serviceWith({ ollama: busyOllama, openai: openaiAnswer });
+      const { result } = await runWithAiUser({ userId: "u1", role: "student", email: "free@x.com" }, run);
+      expect(result.provider).toBe("extractive");
+      expect(requests.map((r) => r.body.provider)).toEqual(["ollama"]);
+      expect(result.errors).toContain("openai: not included in this account's plan");
+    });
+
+    test("a user on the list gets OpenAI when Ollama is busy", async () => {
+      const requests = serviceWith({ ollama: busyOllama, openai: openaiAnswer });
+      const { result } = await runWithAiUser({ userId: "u2", role: "student", email: "paid@x.com" }, run);
+      expect(result.provider).toBe("openai");
+      expect(requests.map((r) => r.body.provider)).toEqual(["ollama", "openai"]);
+    });
+
+    test("the non-streamed answer skips OpenAI too", async () => {
+      const requests = serviceWith({ ollama: busyOllama, openai: { chat: { model: "gpt", content: "x" } } });
+      const result = await runWithAiUser({ userId: "u3", role: "student", email: "free@x.com" }, () =>
+        generateRagAnswer({ question: QUESTION, hits: HITS }),
+      );
+      expect(result.provider).toBe("extractive");
+      expect(requests.map((r) => r.body.provider)).toEqual(["ollama"]);
+    });
   });
 });

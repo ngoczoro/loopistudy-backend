@@ -1,10 +1,13 @@
 import { asyncHandler } from "../../utils/asyncHandler.js";
 import { buildSuccessResponse } from "../../utils/response.js";
 import * as userService from "./user.service.js";
+import { aiFeaturesFor } from "../../shared/ai/aiAccess.js";
 
 export const getMe = asyncHandler(async (req, res) => {
   const data = await userService.getProfile(req.user.userId);
-  res.json(buildSuccessResponse("User profile fetched successfully", data));
+  // Which paid AI features this account has, so the client can label or hide them.
+  const aiFeatures = await aiFeaturesFor(req.user);
+  res.json(buildSuccessResponse("User profile fetched successfully", { ...data, aiFeatures }));
 });
 
 export const updateMe = asyncHandler(async (req, res) => {

@@ -59,6 +59,36 @@ npm test
 
 Lệnh `npm test` ở thư mục gốc của backend **không** chạy test của service này.
 
+### Kiểm thử với service thật
+
+Ba script dưới đây đều chạy ở thư mục gốc của backend. Kết quả lần chạy gần nhất ghi trong [MEASUREMENTS.md](MEASUREMENTS.md).
+
+**1. Kiểm tra hợp đồng API.** Gọi từng endpoint của một service đang chạy, rồi đối chiếu cách trả lời với `API.md`. Script dùng model thật, nên cũng dùng được để kiểm tra nhanh sau khi deploy.
+
+```sh
+AI_SERVICE_URL=http://localhost:5100 AI_SERVICE_KEY=<key> node scripts/ai-service/contract-check.mjs
+
+# Với Docker, service không mở cổng ra máy. Chạy script bên trong container backend:
+docker compose exec -T backend sh -c 'AI_SERVICE_URL=http://ai-service:5100 node --input-type=module -' \
+  < scripts/ai-service/contract-check.mjs
+```
+
+**2. Diễn tập sự cố.** Script tự dựng một stack Docker riêng tên `loopi-drill`, backend ở cổng 5070. Sau đó lần lượt tắt service, làm treo service, tắt Ollama, tắt cả Ollama lẫn OpenAI, và kiểm tra Ask AI và tạo quiz vẫn chạy. Chạy xong, script tự xóa stack. Stack `loopi` của bạn không bị ảnh hưởng.
+
+```sh
+node scripts/ai-service/failure-drills.mjs     # khoảng 8 phút. KEEP=1 để giữ stack lại sau khi chạy
+```
+
+**3. Đo trước và sau khi tách.** Chạy `scripts/load/baseline.mjs` nhiều lần cho mỗi cấu hình. Mỗi cấu hình dùng một nhãn riêng, và đặt `OLLAMA_RESET_URL` để xóa cache của Ollama trước mỗi lần đo. Sau đó gộp kết quả thành bảng:
+
+```sh
+# backend để trống AI_SERVICE_URL:
+LABEL=monolith OLLAMA_RESET_URL=http://127.0.0.1:11434 npm run load:baseline
+# backend có AI_SERVICE_URL trỏ tới service:
+LABEL=microservice OLLAMA_RESET_URL=http://127.0.0.1:11434 npm run load:baseline
+node scripts/load/compare.mjs monolith microservice
+```
+
 ## Docker
 
 ```sh

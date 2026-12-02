@@ -20,6 +20,13 @@ import {
 
 const app = express();
 
+// Behind a reverse proxy (Caddy in production), trust its X-Forwarded-* headers so rate limits
+// count each visitor's own IP and req.protocol is https. Unset (local dev) keeps Express's default.
+if (process.env.TRUST_PROXY) {
+  const hops = Number(process.env.TRUST_PROXY);
+  app.set("trust proxy", Number.isInteger(hops) ? hops : process.env.TRUST_PROXY);
+}
+
 app.use(corsMiddleware);
 app.use("/media/flashcards", express.static(FLASHCARD_IMAGE_DIR, { maxAge: "7d" }));
 app.use("/media/pronunciations", express.static(PRONUNCIATION_DIR, { maxAge: "30d" }));

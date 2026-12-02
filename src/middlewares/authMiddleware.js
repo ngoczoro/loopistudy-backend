@@ -1,6 +1,7 @@
 import { verifyAccessToken } from "../utils/jwt.js";
 import ApiError from "../utils/ApiError.js";
 import { normalizeRole } from "../utils/authSerializer.js";
+import { runWithAiUser } from "../shared/ai/aiAccess.js";
 
 /**
  * Verify JWT Access Token and attach normalized user payload.
@@ -26,7 +27,8 @@ export const verifyTokenMiddleware = (req, res, next) => {
       role: normalizeRole(decoded.role),
     };
 
-    next();
+    // Everything this request runs next can ask who the user is (paid AI access checks).
+    return runWithAiUser(req.user, () => next());
   } catch (error) {
     next(
       error instanceof ApiError
