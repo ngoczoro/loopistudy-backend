@@ -26,6 +26,20 @@ const LIGHT_CONCURRENCY = Number(process.env.LIGHT_CONCURRENCY || 2);
 const ASK_TIMEOUT_MS = Number(process.env.ASK_TIMEOUT_MS || 180_000);
 const QUESTION = process.env.LOAD_QUESTION || "Tóm tắt ý chính của tài liệu này.";
 const LABEL = process.env.LABEL || "baseline";
+// Ollama URL to unload the model from before the Ask AI phase, so no run benefits from the
+// prompt cache a previous run left behind (every run then starts cold, like the first one).
+const OLLAMA_RESET_URL = (process.env.OLLAMA_RESET_URL || "").replace(/\/$/, "");
+const OLLAMA_MODEL = process.env.OLLAMA_MODEL || "qwen2.5:3b";
+
+const resetOllama = async () => {
+  if (!OLLAMA_RESET_URL) return;
+  const response = await fetch(`${OLLAMA_RESET_URL}/api/generate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model: OLLAMA_MODEL, keep_alive: 0 }),
+  }).catch((error) => ({ ok: false, statusText: error.message }));
+  console.log(response.ok ? `Ollama model ${OLLAMA_MODEL} unloaded (cold start)` : `Could not unload Ollama: ${response.statusText}`);
+};
 
 if (!EMAIL || !PASSWORD) {
   console.error("Set LOAD_EMAIL and LOAD_PASSWORD (an account with indexed documents).");
@@ -172,6 +186,7 @@ const main = async () => {
   const idleEnd = Date.now() + IDLE_SECONDS * 1000;
   const idle = summarize(await runLightLoad(token, () => Date.now() >= idleEnd));
 
+  await resetOllama();
   console.log(`[2/2] ai-load: ${ASK_USERS} Ask AI answers at once + GET /subjects...`);
   const conversations = await Promise.all(
     Array.from({ length: ASK_USERS }, (_, i) => createConversation(token, i)),
@@ -186,7 +201,7 @@ const main = async () => {
   const report = {
     label: LABEL,
     at: new Date().toISOString(),
-    settings: { BASE_URL, ASK_USERS, IDLE_SECONDS, LIGHT_CONCURRENCY, QUESTION },
+    settings: { BASE_URL, ASK_USERS, IDLE_SECONDS, LIGHT_CONCURRENCY, QUESTION, coldOllama: Boolean(OLLAMA_RESET_URL) },
     light: { idle, aiLoad },
     answers,
   };

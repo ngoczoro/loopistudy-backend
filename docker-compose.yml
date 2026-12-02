@@ -62,6 +62,8 @@ services:
       TRANSFORMERS_CACHE: /app/.hf-cache
       # The backend's own Ollama calls only run with the AI service off; point them at the host too.
       OLLAMA_URL: ${OLLAMA_URL_DOCKER-http://host.docker.internal:11434}
+      # Read from .env as before; a test copy (scripts/ai-service/failure-drills.mjs) turns it off.
+      GROUP_TASK_ALERTS_ENABLED: ${GROUP_TASK_ALERTS_ENABLED:-true}
     ports:
       - "${BACKEND_HOST_PORT:-5000}:5000"
     volumes:
