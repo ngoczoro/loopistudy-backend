@@ -1,4 +1,5 @@
 import ApiError from "../../../utils/ApiError.js";
+import { assertCanUseOpenAI } from "../../../shared/ai/aiAccess.js";
 import {
   AI_REQUEST_TIMEOUT_MS,
   AI_SAFE_ERROR_MESSAGE,
@@ -74,6 +75,7 @@ export const generateText = async ({
   temperature = 0.2,
   maxOutputTokens,
 }) => {
+  await assertCanUseOpenAI();
   const client = getOpenAIClient();
 
   try {
@@ -125,6 +127,7 @@ export const generateJson = async ({
   temperature = 0.2,
   maxOutputTokens,
 }) => {
+  await assertCanUseOpenAI();
   const client = getOpenAIClient();
 
   try {

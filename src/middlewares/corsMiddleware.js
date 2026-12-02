@@ -1,7 +1,13 @@
 import cors from "cors";
 
-const allowedOrigins = [
-  process.env.FRONTEND_URL || "http://localhost:5173",
+// FRONTEND_URL may list several origins, comma-separated (e.g. the Vercel domain and a custom one).
+const configuredOrigins = String(process.env.FRONTEND_URL || "")
+  .split(",")
+  .map((origin) => origin.trim().replace(/\/$/, ""))
+  .filter(Boolean);
+
+export const allowedOrigins = [
+  ...configuredOrigins,
   "http://localhost:3000",
   "http://localhost:5173",
 ];

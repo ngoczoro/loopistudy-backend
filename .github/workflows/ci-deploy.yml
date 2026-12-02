@@ -1,0 +1,84 @@
+# Tests on every pull request; on a merge to main, tests then deploys to the production VM.
+# Setup (secrets, server) is in deploy/README.md.
+name: CI and deploy
+
+on:
+  pull_request:
+    branches: [main, da2/develop]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: loopi_study
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DB_HOST: localhost
+      DB_PORT: 5432
+      DB_NAME: loopi_study
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_SCHEMA: learning_app
+      JWT_SECRET: ci-only-secret-not-used-anywhere-else
+      JWT_REFRESH_SECRET: ci-only-refresh-secret-not-used-anywhere-else
+      ASSISTANT_INDEX_ENABLED: "false"
+      GROUP_TASK_ALERTS_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            services/ai-service/package-lock.json
+
+      # onnxruntime-node would also download a CUDA build on Linux, which fails (404).
+      - name: Install backend
+        run: npm ci --onnxruntime-node-install-cuda=skip
+      - name: Migrations on an empty database
+        run: node src/migrations/run.js
+      - name: Backend tests
+        run: npm test
+
+      - name: Install AI service
+        working-directory: services/ai-service
+        run: npm ci --onnxruntime-node-install-cuda=skip
+      - name: AI service tests
+        working-directory: services/ai-service
+        run: npm test
+
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Deploy over SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+          APP_DIR: ${{ secrets.DEPLOY_PATH || '~/loopistudy-backend' }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key "$USER@$HOST" \
+            "cd $APP_DIR && git fetch --quiet origin main && git reset --hard origin/main && bash deploy/deploy.sh"

@@ -21,6 +21,16 @@ import { up as quizAiGenerationFields } from "./015_quiz_ai_generation_fields.js
 import { up as quizAttemptsEnhancements } from "./016_quiz_attempts_enhancements.js";
 import { up as aiLearningResources } from "./017_ai_learning_resources.js";
 import { up as userPreferencesMaxStudyHours } from "./018_user_preferences_max_study_hours.js";
+import { up as studyGroups } from "./019_study_groups.js";
+import { up as groupMessages } from "./020_group_messages.js";
+import { up as groupResources } from "./021_group_resources.js";
+import { up as groupGoalsTasks } from "./022_group_goals_tasks.js";
+import { up as assistantRag } from "./023_assistant_rag.js";
+import { up as assistantContentHashWidth } from "./024_assistant_content_hash_width.js";
+import { up as documentChunksSearchTsv } from "./025_document_chunks_search_tsv.js";
+import { up as groupCallMeet } from "./026_group_call_meet.js";
+import { up as groupCallSessions } from "./027_group_call_sessions.js";
+import { up as groupCallMessages } from "./028_group_call_messages.js";
 
 const schema = () => process.env.DB_SCHEMA || "learning_app";
 
@@ -45,11 +55,22 @@ const migrations = [
   { name: "016_quiz_attempts_enhancements", up: quizAttemptsEnhancements },
   { name: "017_ai_learning_resources", up: aiLearningResources },
   { name: "018_user_preferences_max_study_hours", up: userPreferencesMaxStudyHours },
+  { name: "019_study_groups", up: studyGroups },
+  { name: "020_group_messages", up: groupMessages },
+  { name: "021_group_resources", up: groupResources },
+  { name: "022_group_goals_tasks", up: groupGoalsTasks },
+  { name: "023_assistant_rag", up: assistantRag },
+  { name: "024_assistant_content_hash_width", up: assistantContentHashWidth },
+  { name: "025_document_chunks_search_tsv", up: documentChunksSearchTsv },
+  { name: "026_group_call_meet", up: groupCallMeet },
+  { name: "027_group_call_sessions", up: groupCallSessions },
+  { name: "028_group_call_messages", up: groupCallMessages },
 ];
-
 const ensureMigrationsTable = async () => {
   const s = schema();
 
+  // A brand-new database (e.g. the Docker Postgres) has no schema yet.
+  await sequelize.query(`CREATE SCHEMA IF NOT EXISTS "${s}"`);
   await sequelize.query(`
     CREATE TABLE IF NOT EXISTS "${s}"."schema_migrations" (
       name VARCHAR(255) PRIMARY KEY,
@@ -165,6 +186,18 @@ const bootstrapExistingDatabase = async (applied) => {
   return bootstrapped;
 };
 
+/**
+ * An empty database (no history, no users table) starts at 004, which creates the schema.
+ * 003 only normalizes existing users' role/status values, so there is nothing for it to do,
+ * and it would fail because the users table does not exist yet.
+ */
+const skipNormalizeOnEmptyDatabase = async (applied) => {
+  if (applied.size > 0 || (await tableExists("users"))) return applied;
+  console.log("→ Empty database: skipping 003_normalize_auth_enums (no existing users to normalize)");
+  await recordMigration("003_normalize_auth_enums");
+  return new Set([...applied, "003_normalize_auth_enums"]);
+};
+
 const runMigrations = async () => {
   try {
     await sequelize.authenticate();
@@ -175,6 +208,7 @@ const runMigrations = async () => {
 
     let applied = await getAppliedMigrations();
     applied = await bootstrapExistingDatabase(applied);
+    applied = await skipNormalizeOnEmptyDatabase(applied);
 
     const pending = migrations.filter((migration) => !applied.has(migration.name));
 

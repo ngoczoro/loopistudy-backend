@@ -1,0 +1,92 @@
+# Loopi Study: backend + AI service + Postgres (+ Ollama, optional).
+#
+#   docker compose up --build                     backend on http://localhost:5000
+#   docker compose --profile ollama up --build    also runs Ollama in a container
+#
+# Settings come from .env next to this file (the backend's .env); see the "Docker" section of
+# README.md. The settings below override the ones that differ inside Docker (hosts, ports).
+name: loopi
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${DB_NAME:-loopi_study}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # 5433 on the host, so it does not clash with a Postgres already installed there.
+    ports:
+      - "${POSTGRES_HOST_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  ai-service:
+    build: ./services/ai-service
+    environment:
+      AI_SERVICE_KEY: ${AI_SERVICE_KEY:?Set AI_SERVICE_KEY in .env (any long random string)}
+      # Ollama installed on this computer by default; with --profile ollama set
+      # OLLAMA_URL=http://ollama:11434 in .env. Empty turns Ollama off (OpenAI only).
+      OLLAMA_URL: ${OLLAMA_URL_DOCKER-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4.1-mini}
+      TRANSFORMERS_CACHE: /app/.hf-cache
+    volumes:
+      - hf-cache:/app/.hf-cache
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # No ports: only the backend reaches it, on the compose network.
+    restart: unless-stopped
+
+  backend:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: ${NODE_ENV_DOCKER:-production}
+      PORT: 5000
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-loopi_study}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      AI_SERVICE_URL: http://ai-service:5100
+      AI_SERVICE_KEY: ${AI_SERVICE_KEY}
+      TRANSFORMERS_CACHE: /app/.hf-cache
+      # The backend's own Ollama calls only run with the AI service off; point them at the host too.
+      OLLAMA_URL: ${OLLAMA_URL_DOCKER-http://host.docker.internal:11434}
+      # Read from .env as before; a test copy (scripts/ai-service/failure-drills.mjs) turns it off.
+      GROUP_TASK_ALERTS_ENABLED: ${GROUP_TASK_ALERTS_ENABLED:-true}
+    ports:
+      - "${BACKEND_HOST_PORT:-5000}:5000"
+    volumes:
+      - uploads:/app/uploads
+      - hf-cache:/app/.hf-cache
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ai-service:
+        condition: service_healthy
+    restart: unless-stopped
+
+  ollama:
+    profiles: ["ollama"]
+    image: ollama/ollama:0.40.18
+    volumes:
+      - ollama:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  hf-cache:
+  uploads:
+  ollama:

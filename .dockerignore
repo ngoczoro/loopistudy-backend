@@ -1,0 +1,14 @@
+.git
+node_modules
+.env
+.env.*
+!.env.example
+uploads
+backups
+coverage
+*.log
+# The AI service is built from its own folder (services/ai-service/Dockerfile).
+services
+scripts
+rule
+deploy

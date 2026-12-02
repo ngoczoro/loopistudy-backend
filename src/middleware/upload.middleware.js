@@ -53,6 +53,12 @@ if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 }
 
+/** multer decodes multipart filenames as latin1; recover UTF-8 names (e.g. Vietnamese). */
+const decodeOriginalName = (file) => {
+  const decoded = Buffer.from(file.originalname, "latin1").toString("utf8");
+  if (!decoded.includes("�")) file.originalname = decoded;
+};
+
 const isAllowedFile = (file) => {
   const ext = getExtension(file.originalname);
   return (
@@ -69,7 +75,9 @@ const storage = multer.diskStorage({
   },
 });
 
+// Runs before storage, so the decoded name reaches the disk filename and handlers.
 const fileFilter = (_req, file, cb) => {
+  decodeOriginalName(file);
   if (isAllowedFile(file)) {
     cb(null, true);
     return;
@@ -100,6 +108,72 @@ export const uploadSingleFile = (req, res, next) => {
       return res.status(400).json({
         success: false,
         message: FILE_SIZE_LIMIT_MESSAGE,
+      });
+    }
+
+    next(error);
+  });
+};
+
+const IMAGE_MIME_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+
+const imageUpload = multer({
+  storage,
+  limits: { fileSize: MAX_FILE_SIZE, files: 1 },
+  fileFilter: (_req, file, cb) => {
+    decodeOriginalName(file);
+    if (IMAGE_MIME_TYPES.includes(file.mimetype)) {
+      cb(null, true);
+      return;
+    }
+    cb(ApiError.badRequest("Chỉ nhận ảnh PNG, JPG, WEBP hoặc GIF."));
+  },
+});
+
+/** Optional single image (≤ 5 MB) under `fieldName`; non-multipart requests pass through. */
+export const uploadSingleImage = (fieldName) => (req, res, next) => {
+  imageUpload.single(fieldName)(req, res, (error) => {
+    if (!error) {
+      next();
+      return;
+    }
+
+    if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
+      return res.status(400).json({
+        success: false,
+        message: FILE_SIZE_LIMIT_MESSAGE,
+      });
+    }
+
+    if (error instanceof multer.MulterError) {
+      return res.status(400).json({ success: false, message: error.message });
+    }
+
+    next(error);
+  });
+};
+
+/** Up to `maxCount` files (≤ 5 MB each, same types as content uploads) under `fieldName`. */
+export const uploadFiles = (fieldName, maxCount) => (req, res, next) => {
+  multer({
+    storage,
+    limits: { fileSize: MAX_FILE_SIZE, files: maxCount },
+    fileFilter,
+  }).array(fieldName, maxCount)(req, res, (error) => {
+    if (!error) {
+      next();
+      return;
+    }
+
+    if (error instanceof multer.MulterError) {
+      const messages = {
+        LIMIT_FILE_SIZE: FILE_SIZE_LIMIT_MESSAGE,
+        LIMIT_FILE_COUNT: `Tối đa ${maxCount} file mỗi lần gửi.`,
+        LIMIT_UNEXPECTED_FILE: `Tối đa ${maxCount} file mỗi lần gửi.`,
+      };
+      return res.status(400).json({
+        success: false,
+        message: messages[error.code] ?? error.message,
       });
     }
 

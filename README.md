@@ -8,6 +8,7 @@ A comprehensive Learning Management System (LMS) backend built with **Node.js**,
 - [Tech Stack](#tech-stack)
 - [Project Structure](#project-structure)
 - [Installation](#installation)
+- [Docker](#docker)
 - [Environment Setup](#environment-setup)
 - [Running the Server](#running-the-server)
 - [API Documentation](#api-documentation)
@@ -129,6 +130,9 @@ loopistudy-backend/
 - npm or yarn
 - PostgreSQL 12 or higher
 - Git
+- eSpeak NG, for vocabulary flashcard audio (generated on this server, not an external TTS API)
+  - macOS: `brew install espeak-ng`
+  - Windows: install from the [eSpeak NG releases](https://github.com/espeak-ng/espeak-ng/releases), then add it to PATH or set `ESPEAK_BIN` in `.env`
 
 ### Step 1: Clone Repository
 
@@ -191,6 +195,53 @@ npm run dev
 ```
 
 Server should be running at `http://localhost:5000`
+
+---
+
+## Docker
+
+`docker-compose.yml` chạy backend, AI service ([services/ai-service](services/ai-service/README.md)) và Postgres trong container. Frontend vẫn chạy như bình thường (`npm run dev` trong repo frontend) và gọi `http://localhost:5000/api/v1`.
+
+### Chuẩn bị `.env`
+
+Compose dùng chính file `.env` của backend. Ngoài các biến thường dùng, cần thêm:
+
+| Biến | Ghi chú |
+|---|---|
+| `AI_SERVICE_KEY` | **Bắt buộc.** Một chuỗi ngẫu nhiên dài, ví dụ tạo bằng `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
+| `JWT_SECRET`, `JWT_REFRESH_SECRET`, `FRONTEND_URL` | Như khi chạy không có Docker |
+| `OPENAI_API_KEY` | Dùng khi Ollama bận hoặc không có. AI service cũng đọc biến này |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Tài khoản admin được tạo ở lần chạy đầu |
+| `OLLAMA_URL_DOCKER` | Không bắt buộc. Mặc định là Ollama cài trên máy (`http://host.docker.internal:11434`). Đặt `http://ollama:11434` khi chạy kèm `--profile ollama`. Để trống để tắt Ollama |
+
+Các biến `DB_HOST`, `DB_PORT`, `AI_SERVICE_URL` được compose tự đặt cho đúng với môi trường bên trong Docker, nên không cần sửa trong `.env`.
+
+### Chạy
+
+```bash
+docker compose up --build              # backend: http://localhost:5000
+docker compose --profile ollama up -d  # chạy kèm Ollama trong container
+docker compose logs -f backend         # xem log
+docker compose down                    # dừng (dữ liệu vẫn được giữ trong volume)
+docker compose down -v                 # dừng và XÓA dữ liệu (DB, file upload, cache model)
+```
+
+- **Lần chạy đầu:** backend tự chạy migration để tạo bảng trên DB trống. AI service tải model embedding e5 (khoảng 120 MB) vào volume `hf-cache`. Trong lúc tải, Ask AI tạm tìm theo từ khóa.
+- **Ollama chạy trong container (`--profile ollama`):** phải tải model một lần bằng lệnh `docker compose exec ollama ollama pull qwen2.5:3b`.
+- **Postgres trong Docker mở ở cổng `5433` trên máy**, để không trùng với Postgres cài sẵn ở cổng `5432`. Đây là một DB riêng, trống; dữ liệu trong DB `loopi_study` trên máy không có ở đây.
+- **AI service không mở cổng ra ngoài.** Chỉ backend gọi được nó, qua mạng nội bộ của Docker.
+
+### Deploy lên internet
+
+Hướng dẫn deploy (Azure for Students cho backend, Vercel miễn phí cho frontend, tự deploy khi merge vào `main`) nằm trong [deploy/README.md](deploy/README.md).
+
+### Chạy không dùng Docker
+
+```bash
+npm run dev:all   # backend (nodemon) + AI service (node --watch) trong một terminal
+```
+
+Cần có `services/ai-service/.env` (chép từ `.env.example`), và `AI_SERVICE_URL=http://localhost:5100` cùng `AI_SERVICE_KEY` trong `.env` của backend. Muốn backend tự làm mọi việc như trước, chỉ cần `npm run dev` và để trống `AI_SERVICE_URL`.
 
 ---
 
@@ -558,7 +609,13 @@ Key Tables:
 
 ---
 
-## 📄 License
+## Ask AI (RAG chatbot)
+
+Setup Ollama, env vars, API overview, and teammate instructions:
+
+See `src/modules/assistant/README.md`
+
+## License
 
 MIT License - See LICENSE file
 

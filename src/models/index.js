@@ -21,6 +21,17 @@ import { defineAIRequestModel } from "./AIRequest.js";
 import { defineDocumentSummaryModel } from "./DocumentSummary.js";
 import { defineAiResourceRecommendationHistoryModel } from "./AiResourceRecommendationHistory.js";
 import { defineSavedLearningResourceModel } from "./SavedLearningResource.js";
+import { defineStudyGroupModel } from "./StudyGroup.js";
+import { defineGroupMemberModel } from "./GroupMember.js";
+import { defineGroupMessageModel } from "./GroupMessage.js";
+import { defineGroupMessageAttachmentModel } from "./GroupMessageAttachment.js";
+import { defineGroupResourceModel } from "./GroupResource.js";
+import { defineGroupGoalModel } from "./GroupGoal.js";
+import { defineGroupTaskModel } from "./GroupTask.js";
+import { defineAssistantConversationModel } from "./AssistantConversation.js";
+import { defineAssistantMessageModel } from "./AssistantMessage.js";
+import { defineDocumentIndexStatusModel } from "./DocumentIndexStatus.js";
+import { defineDocumentChunkModel } from "./DocumentChunk.js";
 
 export const initializeModels = () => {
   const User = defineUserModel(sequelize);
@@ -46,6 +57,17 @@ export const initializeModels = () => {
   const AiResourceRecommendationHistory =
     defineAiResourceRecommendationHistoryModel(sequelize);
   const SavedLearningResource = defineSavedLearningResourceModel(sequelize);
+  const StudyGroup = defineStudyGroupModel(sequelize);
+  const GroupMember = defineGroupMemberModel(sequelize);
+  const GroupMessage = defineGroupMessageModel(sequelize);
+  const GroupMessageAttachment = defineGroupMessageAttachmentModel(sequelize);
+  const GroupResource = defineGroupResourceModel(sequelize);
+  const GroupGoal = defineGroupGoalModel(sequelize);
+  const GroupTask = defineGroupTaskModel(sequelize);
+  const AssistantConversation = defineAssistantConversationModel(sequelize);
+  const AssistantMessage = defineAssistantMessageModel(sequelize);
+  const DocumentIndexStatus = defineDocumentIndexStatusModel(sequelize);
+  const DocumentChunk = defineDocumentChunkModel(sequelize);
 
   // --- User ownership graph ---
   User.hasMany(RefreshToken, { foreignKey: "user_id", as: "refreshTokens" });
@@ -243,6 +265,63 @@ export const initializeModels = () => {
     as: "subject",
   });
 
+  // --- Study groups ---
+  User.hasMany(StudyGroup, { foreignKey: "ownerId", as: "ownedGroups" });
+  StudyGroup.belongsTo(User, { foreignKey: "ownerId", as: "owner" });
+
+  StudyGroup.hasMany(GroupMember, { foreignKey: "groupId", as: "members" });
+  GroupMember.belongsTo(StudyGroup, { foreignKey: "groupId", as: "group" });
+
+  User.hasMany(GroupMember, { foreignKey: "userId", as: "groupMemberships" });
+  GroupMember.belongsTo(User, { foreignKey: "userId", as: "user" });
+
+  StudyGroup.hasMany(GroupMessage, { foreignKey: "groupId", as: "messages" });
+  GroupMessage.belongsTo(StudyGroup, { foreignKey: "groupId", as: "group" });
+  GroupMessage.belongsTo(User, { foreignKey: "senderId", as: "sender" });
+
+  GroupMessage.hasMany(GroupMessageAttachment, {
+    foreignKey: "messageId",
+    as: "attachments",
+  });
+  GroupMessageAttachment.belongsTo(GroupMessage, {
+    foreignKey: "messageId",
+    as: "message",
+  });
+
+  StudyGroup.hasMany(GroupResource, { foreignKey: "groupId", as: "resources" });
+  GroupResource.belongsTo(StudyGroup, { foreignKey: "groupId", as: "group" });
+  GroupResource.belongsTo(User, { foreignKey: "sharedBy", as: "sharer" });
+
+  StudyGroup.hasMany(GroupGoal, { foreignKey: "groupId", as: "goals" });
+  GroupGoal.belongsTo(StudyGroup, { foreignKey: "groupId", as: "group" });
+  GroupGoal.belongsTo(User, { foreignKey: "createdBy", as: "creator" });
+
+  StudyGroup.hasMany(GroupTask, { foreignKey: "groupId", as: "tasks" });
+  GroupTask.belongsTo(StudyGroup, { foreignKey: "groupId", as: "group" });
+  GroupTask.belongsTo(GroupGoal, { foreignKey: "goalId", as: "goal" });
+  GroupTask.belongsTo(User, { foreignKey: "assigneeId", as: "assignee" });
+  GroupTask.belongsTo(User, { foreignKey: "createdBy", as: "creator" });
+  GroupTask.belongsTo(GroupTask, { foreignKey: "dependsOnTaskId", as: "dependsOn" });
+
+  User.hasMany(AssistantConversation, { foreignKey: "userId", as: "assistantConversations" });
+  AssistantConversation.belongsTo(User, { foreignKey: "userId", as: "user" });
+  AssistantConversation.hasMany(AssistantMessage, {
+    foreignKey: "conversationId",
+    as: "messages",
+  });
+  AssistantMessage.belongsTo(AssistantConversation, {
+    foreignKey: "conversationId",
+    as: "conversation",
+  });
+
+  ContentItem.hasOne(DocumentIndexStatus, { foreignKey: "contentId", as: "indexStatus" });
+  DocumentIndexStatus.belongsTo(ContentItem, { foreignKey: "contentId", as: "content" });
+  DocumentIndexStatus.belongsTo(User, { foreignKey: "userId", as: "user" });
+
+  ContentItem.hasMany(DocumentChunk, { foreignKey: "contentId", as: "chunks" });
+  DocumentChunk.belongsTo(ContentItem, { foreignKey: "contentId", as: "content" });
+  DocumentChunk.belongsTo(User, { foreignKey: "userId", as: "user" });
+
   // Backward-compatible alias for auth layer
   sequelize.models.EmailOtp = OtpCode;
 
@@ -270,6 +349,17 @@ export const initializeModels = () => {
     DocumentSummary,
     AiResourceRecommendationHistory,
     SavedLearningResource,
+    StudyGroup,
+    GroupMember,
+    GroupMessage,
+    GroupMessageAttachment,
+    GroupResource,
+    GroupGoal,
+    GroupTask,
+    AssistantConversation,
+    AssistantMessage,
+    DocumentIndexStatus,
+    DocumentChunk,
   };
 };
 
