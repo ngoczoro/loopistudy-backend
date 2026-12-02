@@ -8,7 +8,9 @@ ENV NODE_ENV=production \
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+# onnxruntime-node also tries to download its CUDA (GPU) build on Linux, which fails (404);
+# embeddings run on the CPU build.
+RUN npm ci --omit=dev --onnxruntime-node-install-cuda=skip && npm cache clean --force
 
 COPY src ./src
 

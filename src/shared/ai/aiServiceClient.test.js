@@ -82,6 +82,25 @@ describe("aiServiceClient", () => {
     expect(client.circuitState()).toBe("closed");
   });
 
+  test("a stream the caller stops because the service never answered counts as a failure", async () => {
+    const { client } = setup({
+      answer: (_n, init) =>
+        new Promise((_resolve, reject) => {
+          init.signal.addEventListener("abort", () => reject(new Error("aborted")));
+        }),
+    });
+    for (let i = 0; i < 3; i += 1) {
+      const controller = new AbortController();
+      const pending = client.stream("/v1/llm/chat/stream", {}, {
+        signal: controller.signal,
+        abortIsServiceFailure: () => true,
+      });
+      controller.abort();
+      await expect(pending).rejects.toThrow();
+    }
+    expect(client.circuitState()).toBe("open");
+  });
+
   describe("circuit breaker", () => {
     test("opens after 3 failures in a row and fails fast without calling", async () => {
       const { client, calls } = setup({

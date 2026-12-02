@@ -222,6 +222,8 @@ const createTokenWatchdog = ({ firstTokenMs, idleMs, outerSignal, label }) => {
 
   return {
     signal: controller.signal,
+    /** True once it gave up waiting (not because the client left). */
+    timedOut: () => reason !== null && reason !== "client",
     tokenReceived: () => arm(idleMs, `${label} stalled for ${idleMs}ms`),
     stop: () => {
       clearTimeout(timer);
@@ -252,7 +254,9 @@ const streamWithService = async (provider, { question, hits, onToken, onModel, s
     const response = await aiServiceClient.stream(
       "/v1/llm/chat/stream",
       { provider, ...promptsFor(provider, { question, hits }), ...ASK_SETTINGS[provider], timeoutMs: firstTokenMs },
-      { signal: watchdog.signal, priority: "chat" },
+      // The service answers its own first-token timeout 5 s before ours; if ours fires with
+      // no reply at all, the service is hung and that counts towards the circuit breaker.
+      { signal: watchdog.signal, priority: "chat", abortIsServiceFailure: watchdog.timedOut },
     );
 
     let event = null;

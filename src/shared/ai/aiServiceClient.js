@@ -62,7 +62,7 @@ export const createAiServiceClient = ({
    * mean the service is up, so they do not stop the other provider being tried through it.
    * `timeoutMs: null` sets no limit (streams: the caller's `signal` decides).
    */
-  const send = async (path, body, { timeoutMs, signal, priority, requestId } = {}) => {
+  const send = async (path, body, { timeoutMs, signal, priority, requestId, abortIsServiceFailure } = {}) => {
     const { url, key, timeoutMs: defaultTimeout } = settings();
     if (!url) throw new AiServiceError("AI_SERVICE_URL is not set", { code: "AI_SERVICE_DISABLED" });
 
@@ -92,8 +92,12 @@ export const createAiServiceClient = ({
           signal: combined,
         });
       } catch (error) {
-        // The caller cancelled: not the service's fault.
-        if (signal?.aborted) throw error;
+        // The caller cancelled: not the service's fault, unless the caller gave up because
+        // the service never answered (a hung service must still open the circuit).
+        if (signal?.aborted) {
+          if (abortIsServiceFailure?.()) recordFailure();
+          throw error;
+        }
         recordFailure();
         const timedOut = Boolean(timeout?.aborted);
         throw new AiServiceError(
@@ -127,9 +131,11 @@ export const createAiServiceClient = ({
   /**
    * POST to a Server-Sent Events endpoint; resolves with the OK response to read
    * `response.body` from. No time limit of its own: the caller's `signal` stops it.
+   * `abortIsServiceFailure()` says whether that stop was a timeout (counts towards the
+   * circuit breaker) rather than the user leaving.
    */
-  const stream = (path, body, { signal, priority, requestId } = {}) =>
-    send(path, body, { timeoutMs: null, signal, priority, requestId });
+  const stream = (path, body, { signal, priority, requestId, abortIsServiceFailure } = {}) =>
+    send(path, body, { timeoutMs: null, signal, priority, requestId, abortIsServiceFailure });
 
   return {
     enabled: () => Boolean(settings().url),
