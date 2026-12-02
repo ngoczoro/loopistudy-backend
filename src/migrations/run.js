@@ -69,6 +69,8 @@ const migrations = [
 const ensureMigrationsTable = async () => {
   const s = schema();
 
+  // A brand-new database (e.g. the Docker Postgres) has no schema yet.
+  await sequelize.query(`CREATE SCHEMA IF NOT EXISTS "${s}"`);
   await sequelize.query(`
     CREATE TABLE IF NOT EXISTS "${s}"."schema_migrations" (
       name VARCHAR(255) PRIMARY KEY,
@@ -184,6 +186,18 @@ const bootstrapExistingDatabase = async (applied) => {
   return bootstrapped;
 };
 
+/**
+ * An empty database (no history, no users table) starts at 004, which creates the schema.
+ * 003 only normalizes existing users' role/status values, so there is nothing for it to do,
+ * and it would fail because the users table does not exist yet.
+ */
+const skipNormalizeOnEmptyDatabase = async (applied) => {
+  if (applied.size > 0 || (await tableExists("users"))) return applied;
+  console.log("→ Empty database: skipping 003_normalize_auth_enums (no existing users to normalize)");
+  await recordMigration("003_normalize_auth_enums");
+  return new Set([...applied, "003_normalize_auth_enums"]);
+};
+
 const runMigrations = async () => {
   try {
     await sequelize.authenticate();
@@ -194,6 +208,7 @@ const runMigrations = async () => {
 
     let applied = await getAppliedMigrations();
     applied = await bootstrapExistingDatabase(applied);
+    applied = await skipNormalizeOnEmptyDatabase(applied);
 
     const pending = migrations.filter((migration) => !applied.has(migration.name));
 

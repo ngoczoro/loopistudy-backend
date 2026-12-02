@@ -17,7 +17,9 @@
     "db:reset:demo": "npm run db:migrate && npm run db:seed && npm run db:seed:demo",
     "lint": "eslint src/",
     "lint:fix": "eslint src/ --fix",
-    "load:baseline": "node scripts/load/baseline.mjs"
+    "load:baseline": "node scripts/load/baseline.mjs",
+    "dev:ai": "npm --prefix services/ai-service run dev",
+    "dev:all": "concurrently -n backend,ai -c blue,magenta \"npm run dev\" \"npm run dev:ai\""
   },
   "keywords": [
     "lms",
@@ -57,6 +59,7 @@
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
+    "concurrently": "9.2.1",
     "eslint": "^8.55.0",
     "jest": "^29.7.0",
     "nodemon": "^3.1.14",

@@ -51,11 +51,13 @@ Mọi lỗi đều có cùng dạng:
 | 502 | `INVALID_MODEL_OUTPUT` | Model trả về nội dung không phải JSON hợp lệ (`/v1/llm/json`) |
 | 503 | `PROVIDER_NOT_CONFIGURED` | Provider được yêu cầu chưa được cấu hình (ví dụ `OLLAMA_URL` trống, thiếu `OPENAI_API_KEY`) |
 | 503 | `MODEL_NOT_READY` | Model embedding đang được nạp hoặc nạp thất bại |
-| 503 | `QUEUE_FULL` | Hàng đợi Ollama đã đầy (giai đoạn 5). Có kèm header `Retry-After` (giây) |
+| 503 | `QUEUE_FULL` | Hàng đợi Ollama đã đầy, hoặc ước lượng thời gian chờ không vừa `timeoutMs` (xem "Hàng đợi Ollama"). Có kèm header `Retry-After` (giây) |
 | 504 | `PROVIDER_TIMEOUT` | Provider không trả lời trong `timeoutMs` |
 | 500 | `INTERNAL` | Lỗi khác |
 
 **Quy tắc cho backend:** mọi lỗi từ service (kể cả lỗi mạng và lỗi vượt thời gian chờ ở phía client) đều được xử lý **như khi provider đó lỗi ở code hiện tại**. Nghĩa là backend chạy tiếp theo thứ tự dự phòng sẵn có. Riêng `QUEUE_FULL` thì backend nên chuyển sang OpenAI ngay, không thử lại Ollama.
+
+**Ngắt mạch ở backend** (`src/shared/ai/aiServiceClient.js`): sau 3 lỗi liên tiếp **của chính service**, backend ngừng gọi service trong 30 giây. Lỗi của chính service gồm: không trả lời, quá thời gian chờ, sai khóa (401), và 5xx có mã `INTERNAL` hoặc không có mã. Các lỗi `PROVIDER_*`, `INVALID_MODEL_OUTPUT`, `MODEL_NOT_READY`, `QUEUE_FULL` và lỗi 4xx **không** được tính. Lý do: khi Ollama chết, service vẫn chạy, nên backend vẫn phải gọi được OpenAI qua service.
 
 ---
 
@@ -70,7 +72,7 @@ Không cần khóa. Dùng cho Docker healthcheck và để kiểm tra nhanh. Lu�
   "embedding": { "status": "ready", "model": "Xenova/multilingual-e5-small" },
   "ollama": { "status": "up", "model": "qwen2.5:3b" },
   "openai": { "configured": true, "model": "gpt-4.1-mini" },
-  "queue": { "running": 1, "waiting": 2, "concurrency": 1, "maxWaiting": 3, "avgWaitMs": 4200 }
+  "queue": { "running": 1, "waiting": 1, "concurrency": 1, "maxWaiting": 3, "avgWaitMs": 11919, "avgRunMs": 21603 }
 }
 ```
 
@@ -80,7 +82,7 @@ Không cần khóa. Dùng cho Docker healthcheck và để kiểm tra nhanh. Lu�
 | `embedding.status` | `idle` (chưa nạp: trước giai đoạn 2, hoặc khi `EMBEDDING_PRELOAD=false` và chưa có lần gọi nào), `loading`, `ready` hoặc `failed` |
 | `embedding.model` | Model **đang thực sự được dùng**. Có thể là model dự phòng MiniLM nếu e5 nạp lỗi |
 | `ollama.status` | `up`, `down` hoặc `disabled` (khi `OLLAMA_URL` trống). Lấy từ lần kiểm tra gần nhất, kết quả được lưu lại khoảng 10 giây |
-| `queue` | Chỉ có từ giai đoạn 5 |
+| `queue` | Hàng đợi Ollama: số yêu cầu đang chạy và đang chờ, thời gian chờ trung bình của 20 lần gần nhất, thời gian chạy trung bình (`null` khi chưa có lần nào chạy xong) |
 
 ## `GET /info`
 
@@ -129,7 +131,7 @@ Thay cho `embedTexts` và `embedQuery` trong `src/modules/assistant/assistant.em
 
 - `vectors[i]` tương ứng với `texts[i]`. Mỗi vector đã được chuẩn hóa L2 (độ dài bằng 1).
 - `model` là model đã thực sự tính vector. Backend phải lưu đúng giá trị này vào `document_chunks.embedding_model`.
-  - Hiện tại backend luôn lưu tên e5, kể cả khi đã chuyển sang model dự phòng MiniLM. Lỗi này sẽ sửa ở giai đoạn 2.
+  - Backend lấy tên model từ câu trả lời của service (`getEmbeddingModelName()`), kể cả khi service đang dùng model dự phòng MiniLM. Khi backend tự tính, tên model dự phòng cũng được ghi đúng (đã sửa ở giai đoạn 2).
   - Vector của hai model không so sánh được với nhau.
 - **Điều kiện bật công tắc:** vector do service tính và vector do backend tự tính cho cùng một đoạn văn phải có cosine ≥ 0,999.
 
@@ -205,11 +207,25 @@ data: {"durationMs":21000,"tokens":142}
 
 - `start` được gửi **khi token đầu tiên sắp đến**, ngay trước `token` đầu tiên, không gửi lúc vừa nhận request. Nhờ vậy backend giữ nguyên cách gọi `onProvider` hiện tại.
 - Lỗi **trước** token đầu tiên: service trả mã HTTP lỗi và body JSON như phần "Định dạng lỗi", không mở stream.
+- Provider kết thúc mà không gửi token nào: service trả `502 INVALID_MODEL_OUTPUT` dạng JSON, không mở stream.
+- Mặc định của chat: `maxTokens` 512, `temperature` 0.2. Backend gửi 700 token cho OpenAI, giống như trước khi tách.
 - Lỗi **sau** khi đã stream: service gửi `event: error` với `data: {"code":"...","message":"..."}`, rồi đóng kết nối. Backend xử lý như lỗi giữa chừng hiện tại: gửi `reset` cho frontend, rồi thử provider tiếp theo.
 - **Hủy giữa chừng:** backend đóng kết nối, ví dụ khi người dùng đóng tab. Service phải hủy request tới Ollama hoặc OpenAI ngay lập tức.
 - Thời gian chờ giữa hai token (`STREAM_IDLE_TIMEOUT_MS`) vẫn do backend kiểm soát.
 
 ---
+
+## Hàng đợi Ollama
+
+Máy chạy Ollama bằng CPU chỉ trả lời được một yêu cầu một lúc, mỗi câu mất khoảng 15–45 giây. Vì vậy, mọi yêu cầu tới Ollama (`/v1/llm/*` với `provider: "ollama"`) đều phải xếp hàng trong service. OpenAI không cần hàng đợi.
+
+- **Số yêu cầu chạy cùng lúc:** `OLLAMA_CONCURRENCY`, mặc định 1.
+- **Ưu tiên:** `x-priority: chat` (Ask AI, có người đang chờ trên màn hình) được xếp trước `study` (quiz, flashcard). Hai yêu cầu cùng mức ưu tiên thì ai đến trước được phục vụ trước.
+- **Từ chối ngay khi không kịp:** service ước lượng thời gian chờ bằng cách lấy số yêu cầu đứng trước, chia cho `OLLAMA_CONCURRENCY`, nhân với thời gian chạy trung bình (mặc định 30 giây khi chưa có số liệu). Nếu ước lượng ≥ `timeoutMs` của yêu cầu, service trả `QUEUE_FULL` **ngay**, và backend chuyển sang OpenAI mà không phải chờ hết thời gian.
+- **Giới hạn cứng:** khi đã có `OLLAMA_MAX_QUEUE` yêu cầu đang chờ, yêu cầu mới bị trả `QUEUE_FULL`.
+- **Thời gian chờ được tính vào `timeoutMs`:** chờ quá `timeoutMs` thì trả `PROVIDER_TIMEOUT`. Nếu đã vào lượt, service chỉ còn phần thời gian chưa dùng cho cuộc gọi tới Ollama.
+- Backend ngắt kết nối trong lúc đang chờ thì yêu cầu được rút khỏi hàng.
+- Với stream, yêu cầu giữ lượt cho tới token cuối cùng.
 
 ## Biến môi trường
 
@@ -219,7 +235,7 @@ data: {"durationMs":21000,"tokens":142}
 |---|---|---|
 | `AI_SERVICE_URL` | trống | **Công tắc.** Khi trống, backend tự tính embedding và tự gọi Ollama hoặc OpenAI như hiện tại |
 | `AI_SERVICE_KEY` | trống | Khóa gửi trong header `x-internal-key`. Bắt buộc khi đã đặt `AI_SERVICE_URL` |
-| `AI_SERVICE_TIMEOUT_MS` | `10000` | Thời gian chờ cho `/v1/embed`. Với `/v1/llm/*`, backend dùng `timeoutMs` của từng lần gọi, cộng thêm 5 giây |
+| `AI_SERVICE_TIMEOUT_MS` | `10000` | Thời gian chờ cho `/v1/embed` khi embed câu hỏi. Khi index tài liệu, backend gửi từng lô 16 đoạn với thời gian chờ 30 giây. Với `/v1/llm/*`, backend dùng `timeoutMs` của từng lần gọi, cộng thêm 5 giây |
 
 ### AI service (`services/ai-service/.env`)
 
@@ -234,7 +250,8 @@ data: {"durationMs":21000,"tokens":142}
 | `OLLAMA_MODEL` | `qwen2.5:3b` | |
 | `OLLAMA_KEEP_ALIVE` | `30m` | |
 | `OLLAMA_CONCURRENCY` | `1` | Số yêu cầu Ollama chạy cùng lúc (giai đoạn 5) |
-| `OLLAMA_MAX_QUEUE` | `3` | Số yêu cầu chờ tối đa. Vượt quá thì trả `QUEUE_FULL` (giai đoạn 5) |
+| `OLLAMA_MAX_QUEUE` | `3` | Số yêu cầu chờ tối đa. Vượt quá thì trả `QUEUE_FULL` |
+| `OLLAMA_WARMUP` | `true` | Nạp model Ollama vào bộ nhớ khi service khởi động |
 | `OPENAI_API_KEY` | trống | Để trống để tắt OpenAI |
 | `OPENAI_MODEL` | `gpt-4.1-mini` | |
 | `LOG_LEVEL` | `info` | |
