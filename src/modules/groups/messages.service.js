@@ -223,6 +223,9 @@ export const markRead = async (userId, groupId) => {
   const membership = await getMembershipOrThrow(groupId, userId);
   const lastReadAt = new Date();
   await groupsRepository.updateMembership(membership, { lastReadAt });
+  // Others move this member's "seen" avatar right away. Sending a message needs no event:
+  // `chat:message` already tells them the sender has read up to it.
+  emitToRoom(groupRoom(groupId), "chat:read", { groupId, userId, lastReadAt: lastReadAt.toISOString() });
   return { lastReadAt: lastReadAt.toISOString() };
 };
 

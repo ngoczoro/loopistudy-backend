@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { verifyTokenMiddleware } from "../../middlewares/authMiddleware.js";
 import { validateBody } from "../../validations/schemas.js";
+import { uploadSingleImage } from "../../middleware/upload.middleware.js";
+import { USER_AVATAR_FIELD } from "./user.constants.js";
 import {
   changePassword,
   getBlockedSlots,
@@ -43,6 +45,6 @@ router.post(
 );
 
 router.get("/me", getMe);
-router.patch("/me", validateBody(updateProfileSchema), updateMe);
+router.patch("/me", uploadSingleImage(USER_AVATAR_FIELD), validateBody(updateProfileSchema), updateMe);
 
 export default router;

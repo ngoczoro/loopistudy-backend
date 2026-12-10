@@ -11,3 +11,7 @@ export const dayLabelToNumber = (day) => {
 };
 
 export const dayNumberToLabel = (dayOfWeek) => DAY_LABELS[dayOfWeek] ?? null;
+
+// Profile photo upload (PATCH /users/me, multipart field). Old photos are kept on Cloudinary.
+export const USER_AVATAR_FIELD = "avatar";
+export const USER_AVATAR_FOLDER = "loopi-study/avatars";

@@ -47,4 +47,6 @@ export const serializeMember = (membership) => ({
   avatarUrl: membership.user?.avatarUrl ?? null,
   role: membership.role,
   joinedAt: toIso(membership.joinedAt),
+  // Up to when this member has read the chat; the chat shows their avatar under that message.
+  lastReadAt: toIso(membership.lastReadAt),
 });
