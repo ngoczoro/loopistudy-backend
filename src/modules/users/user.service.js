@@ -1,11 +1,14 @@
+import fs from "fs";
 import ApiError from "../../utils/ApiError.js";
 import { hashPassword, verifyPassword } from "../../utils/password.js";
+import { uploadImageToCloudinary } from "../../services/cloudinaryUpload.service.js";
 import { revokeAllUserRefreshTokens } from "../auth/auth.service.js";
 import {
   dayLabelToNumber,
   DEFAULT_BREAK_DURATION_MIN,
   DEFAULT_MAX_STUDY_HOURS_PER_DAY,
   DEFAULT_POMODORO_DURATION_MIN,
+  USER_AVATAR_FOLDER,
 } from "./user.constants.js";
 import * as userRepository from "./user.repository.js";
 import {
@@ -108,20 +111,37 @@ export const getProfile = async (userId) => {
   return serializeUser(user);
 };
 
-export const updateProfile = async (userId, input) => {
-  const user = await assertUserExists(userId);
-  const payload = buildProfileUpdatePayload(input);
+/**
+ * `avatarFile` (optional, from the multipart field) becomes the new profile photo; `avatarUrl: ""`
+ * removes it, and the client then shows the name's initials. Old photos stay on Cloudinary.
+ */
+export const updateProfile = async (userId, input, avatarFile) => {
+  try {
+    const user = await assertUserExists(userId);
+    const payload = buildProfileUpdatePayload(input);
 
-  if (payload.email && payload.email !== user.email) {
-    const existing = await userRepository.findUserByEmail(payload.email);
+    if (payload.email && payload.email !== user.email) {
+      const existing = await userRepository.findUserByEmail(payload.email);
 
-    if (existing && existing.id !== userId) {
-      throw ApiError.conflict("Email already in use");
+      if (existing && existing.id !== userId) {
+        throw ApiError.conflict("Email already in use");
+      }
     }
-  }
 
-  const updated = await userRepository.updateUser(user, payload);
-  return serializeUser(updated);
+    if (avatarFile) {
+      const uploaded = await uploadImageToCloudinary(avatarFile, { folder: USER_AVATAR_FOLDER });
+      payload.avatarUrl = uploaded.secureUrl;
+    }
+
+    if (Object.keys(payload).length === 0) {
+      throw ApiError.badRequest("At least one field is required to update your profile");
+    }
+
+    const updated = await userRepository.updateUser(user, payload);
+    return serializeUser(updated);
+  } finally {
+    if (avatarFile?.path) fs.rm(avatarFile.path, { force: true }, () => {});
+  }
 };
 
 export const getPreferences = async (userId) => {

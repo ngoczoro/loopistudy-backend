@@ -11,7 +11,7 @@ export const getMe = asyncHandler(async (req, res) => {
 });
 
 export const updateMe = asyncHandler(async (req, res) => {
-  const data = await userService.updateProfile(req.user.userId, req.body);
+  const data = await userService.updateProfile(req.user.userId, req.body, req.file);
   res.json(buildSuccessResponse("Profile updated successfully", data));
 });
 

@@ -17,11 +17,8 @@ export const updateProfileSchema = Joi.object({
   fullName: Joi.string().min(2).max(100).optional(),
   email: Joi.string().email().optional(),
   avatarUrl: Joi.string().max(2048).allow(null, "").optional(),
-})
-  .min(1)
-  .messages({
-    "object.min": "At least one field is required to update your profile",
-  });
+});
+// No .min(1): a photo upload alone has an empty body; the service rejects a request with nothing to change.
 
 export const updatePreferencesSchema = Joi.object({
   pomodoroDuration: Joi.number().integer().min(1).max(180).optional(),
